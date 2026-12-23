@@ -274,6 +274,22 @@ public final class MetroidPrime2Activity extends SDLActivity {
 
     private static final int REQUEST_STORAGE = 0x57a6;
 
+    // The app's own folder (Android/data/<package>/files) on every mounted volume: the internal storage first,
+    // then each SD card or USB drive. Needs no storage permission, and is listed beside the shared
+    // folders of storageRoots() (platform/port_data_folder.cpp).
+    public String[] appFolders() {
+        java.util.ArrayList<String> folders = new java.util.ArrayList<>();
+        File[] dirs = getExternalFilesDirs(null);
+        if (dirs != null) {
+            for (File dir : dirs) {
+                if (dir != null && Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState(dir))) {
+                    folders.add(dir.getAbsolutePath());
+                }
+            }
+        }
+        return folders.toArray(new String[0]);
+    }
+
     // The roots of the storage volumes the data can be moved to: the shared internal storage
     // first, then every SD card or USB drive that is mounted (platform/port_data_folder.cpp).
     public String[] storageRoots() {

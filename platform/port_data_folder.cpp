@@ -589,6 +589,45 @@ const std::vector< std::string >& MoveTargets() {
   return sTargets;
 }
 
+// The app's own folder on each mounted storage volume (internal storage, SD card):
+// <volume>/Android/data/<package>/files/, trailing separator. These need no "All files access".
+const std::vector< std::string >& AppFolderTargets() {
+  static std::vector< std::string > sFolders;
+  static uint64_t sLast = 0;
+  const uint64_t now = SDL_GetTicks();
+  if (sLast == 0 || now - sLast > 2000) {
+    sLast = now;
+    sFolders.clear();
+    for (const std::string& folder : CallActivityStrings("appFolders")) {
+      std::error_code ec;
+      std::string resolved = folder;
+      if (const fs::path canonical = fs::canonical(FromUtf8(folder), ec); !ec) {
+        resolved = ToUtf8(canonical);
+      }
+      const std::string target = WithSeparator(resolved);
+      if (std::find(sFolders.begin(), sFolders.end(), target) == sFolders.end()) {
+        sFolders.push_back(target);
+      }
+    }
+  }
+  return sFolders;
+}
+
+bool IsAppFolder(const std::string& path) {
+  return path.find("/Android/data/") != std::string::npos;
+}
+
+// Every place the data can go: the shared folders (they need "All files access"), then the app folders.
+std::vector< std::string > AllTargets() {
+  std::vector< std::string > all = MoveTargets();
+  for (const std::string& folder : AppFolderTargets()) {
+    if (std::find(all.begin(), all.end(), folder) == all.end()) {
+      all.push_back(folder);
+    }
+  }
+  return all;
+}
+
 // A move to shared storage that waits for "All files access": the panel starts
 // it once the grant shows up, so coming back from the system settings is enough.
 // The volume it was asked for, empty when no move waits.
@@ -665,15 +704,17 @@ void DrawPanel() {
         RequestMove(std::string(sMoveAfterGrant), true);
       }
       // One button per storage volume: the internal storage, and the SD card when there is one.
-      for (const std::string& volume : MoveTargets()) {
+      for (const std::string& volume : AllTargets()) {
         const std::string label = "Move to " + volume;
         if (ImGui::Button(label.c_str())) {
-          RequestMove(volume, true);
+          RequestMove(volume, !IsAppFolder(volume));
         }
       }
       ImGui::TextWrapped(
           "Copies the data to the storage you pick (an SD card keeps it off the main memory) and "
-          "restarts. It stays there after an uninstall, and needs the \"All files access\" permission.");
+          "restarts. A folder under Android/data is the app's own, on the internal storage or on the "
+          "SD card: it needs no permission and goes with an uninstall. The others stay there after an "
+          "uninstall, and need the \"All files access\" permission.");
     } else {
       if (ImGui::Button("Move back to app storage")) {
         RequestMove(priv, false);
@@ -686,13 +727,13 @@ void DrawPanel() {
         lock.unlock();
       }
       // Another storage volume than the one the data is on.
-      for (const std::string& volume : MoveTargets()) {
+      for (const std::string& volume : AllTargets()) {
         if (SameFolder(volume, current)) {
           continue;
         }
         const std::string label = "Move to " + volume;
         if (ImGui::Button(label.c_str())) {
-          RequestMove(volume, true);
+          RequestMove(volume, !IsAppFolder(volume));
         }
       }
       // Measured once: walking a big mods folder every frame would stutter,
